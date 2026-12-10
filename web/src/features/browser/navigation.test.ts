@@ -14,7 +14,13 @@ function commit(
   entryId: string,
   token = 1,
 ): NavigationState {
-  const snapshot: ViewSnapshot = { kind: 'site', address, title: address, body: address };
+  const snapshot: ViewSnapshot = {
+    kind: 'site',
+    address,
+    title: address,
+    author: { id: 'mira', displayName: 'Mira' },
+    body: [{ type: 'text', text: address }],
+  };
   state = navigationReducer(state, {
     type: 'start-navigation',
     personId: 'mira',

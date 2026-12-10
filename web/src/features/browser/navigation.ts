@@ -1,8 +1,41 @@
 export type ScrollPosition = { x: number; y: number };
 
+export type SafeTag =
+  | 'h1'
+  | 'h2'
+  | 'h3'
+  | 'h4'
+  | 'h5'
+  | 'h6'
+  | 'p'
+  | 'br'
+  | 'ul'
+  | 'ol'
+  | 'li'
+  | 'blockquote'
+  | 'pre'
+  | 'code'
+  | 'strong'
+  | 'em'
+  | 'b'
+  | 'i'
+  | 'u'
+  | 's';
+
+export type SafeNode =
+  | { type: 'text'; text: string }
+  | { type: 'element'; tag: SafeTag; children: SafeNode[] }
+  | { type: 'link'; address: string; children: SafeNode[] };
+
 export type ViewSnapshot =
   | { kind: 'home' }
-  | { kind: 'site'; address: string; title: string; body: string }
+  | {
+      kind: 'site';
+      address: string;
+      title: string;
+      author: { id: string; displayName: string };
+      body: SafeNode[];
+    }
   | { kind: 'missing'; address: string }
   | { kind: 'search'; query: string; results: string[] };
 
