@@ -12,6 +12,7 @@ next-env.d.ts
 
 # Local Markdown documents
 *.[mM][dD]
+!README.md
 
 # Local logs and OS files
 npm-debug.log*

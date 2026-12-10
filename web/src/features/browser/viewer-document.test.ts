@@ -26,3 +26,21 @@ test('viewer document escapes content and creates inert internal link markers', 
   assert.match(html, /default-src 'none'/);
   assert.doesNotMatch(html, /<script|https?:\/\//);
 });
+
+test('viewer does not repeat the title when the authored body has that heading', () => {
+  const html = createViewerDocument('entry-2', {
+    kind: 'site',
+    address: 'harbor.zz',
+    title: 'Morning at the Harbor',
+    author: { id: 'mira', displayName: 'Mira' },
+    body: [
+      {
+        type: 'element',
+        tag: 'h1',
+        children: [{ type: 'text', text: 'Morning at the Harbor' }],
+      },
+    ],
+  });
+
+  assert.equal((html.match(/<h1>/g) ?? []).length, 1);
+});

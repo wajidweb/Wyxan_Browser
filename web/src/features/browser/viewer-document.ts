@@ -24,11 +24,36 @@ export function serializeSafeNodes(nodes: SafeNode[]): string {
     .join('');
 }
 
+function plainText(nodes: SafeNode[]): string {
+  return nodes
+    .map((node) =>
+      node.type === 'text' ? node.text : plainText(node.children),
+    )
+    .join('');
+}
+
+function hasTitleHeading(nodes: SafeNode[], title: string): boolean {
+  return nodes.some((node) => {
+    if (node.type === 'text') return false;
+    if (
+      node.type === 'element' &&
+      /^h[1-6]$/.test(node.tag) &&
+      plainText(node.children).replace(/\s+/g, ' ').trim() === title
+    ) {
+      return true;
+    }
+    return hasTitleHeading(node.children, title);
+  });
+}
+
 export function createViewerDocument(entryId: string, snapshot: SiteSnapshot): string {
   const marker = escapeHtml(entryId);
   const title = escapeHtml(snapshot.title);
   const address = escapeHtml(snapshot.address);
   const author = escapeHtml(snapshot.author.displayName);
+  const titleHeading = hasTitleHeading(snapshot.body, snapshot.title)
+    ? ''
+    : `<h1>${title}</h1>`;
 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="wyxan-viewer-entry" content="${marker}">
@@ -48,7 +73,7 @@ export function createViewerDocument(entryId: string, snapshot: SiteSnapshot): s
       a:focus-visible { outline: 3px solid #a15a36; outline-offset: 3px; }
       @media (max-width: 700px) { body { padding: 16px 10px; } main { min-height: calc(100vh - 32px); padding: 36px 24px; } }
     </style></head><body><main>
-      <p class="eyebrow">${address} · by ${author}</p><h1>${title}</h1>
+      <p class="eyebrow">${address} · by ${author}</p>${titleHeading}
       ${serializeSafeNodes(snapshot.body)}
     </main></body></html>`;
 }
