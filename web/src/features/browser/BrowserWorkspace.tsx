@@ -5,7 +5,6 @@ import {
   createNavigationState,
   navigationReducer,
   type NavigationState,
-  type SafeNode,
   type ScrollPosition,
   type SearchResult,
   type TrailEntry,
@@ -13,17 +12,17 @@ import {
 } from './navigation';
 import { createViewerDocument } from './viewer-document';
 import HistoryDrawer from './HistoryDrawer';
+import PublishPanel from './PublishPanel';
+import {
+  canonicalAddress,
+  isPersonResponse,
+  isSiteResponse,
+  type Person,
+} from './browser-api';
 import { useVisitDelivery } from './useVisitDelivery';
 import type { VisitMethod, VisitReceipt } from './visits';
 import './browser.css';
 
-type Person = { id: string; displayName: string };
-type SiteResponse = {
-  address: string;
-  title: string;
-  author: Person;
-  body: SafeNode[];
-};
 type SearchResponse = {
   query: string;
   results: SearchResult[];
@@ -40,95 +39,6 @@ type StagedTransition = {
   direction?: 'back' | 'forward';
   targetScroll: ScrollPosition;
 };
-
-function canonicalAddress(raw: string): string | null {
-  const address = raw.trim().toLowerCase();
-  if (address.length === 0 || address.length > 253) return null;
-
-  const labels = address.split('.');
-  if (labels.length < 2) return null;
-  if (!labels.every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) {
-    return null;
-  }
-  return address;
-}
-
-function isPerson(value: unknown): value is Person {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'id' in value &&
-    typeof value.id === 'string' &&
-    'displayName' in value &&
-    typeof value.displayName === 'string'
-  );
-}
-
-function isSafeNode(value: unknown): value is SafeNode {
-  if (typeof value !== 'object' || value === null || !('type' in value)) return false;
-  if (value.type === 'text') return 'text' in value && typeof value.text === 'string';
-  if (value.type === 'link') {
-    return (
-      'address' in value &&
-      typeof value.address === 'string' &&
-      canonicalAddress(value.address) === value.address &&
-      'children' in value &&
-      Array.isArray(value.children) &&
-      value.children.every(isSafeNode)
-    );
-  }
-  if (value.type === 'element') {
-    return (
-      'tag' in value &&
-      typeof value.tag === 'string' &&
-      SAFE_TAGS.has(value.tag) &&
-      'children' in value &&
-      Array.isArray(value.children) &&
-      value.children.every(isSafeNode)
-    );
-  }
-  return false;
-}
-
-const SAFE_TAGS = new Set([
-  'h1',
-  'h2',
-  'h3',
-  'h4',
-  'h5',
-  'h6',
-  'p',
-  'br',
-  'ul',
-  'ol',
-  'li',
-  'blockquote',
-  'pre',
-  'code',
-  'strong',
-  'em',
-  'b',
-  'i',
-  'u',
-  's',
-]);
-
-function isSiteResponse(value: unknown): value is SiteResponse {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'address' in value &&
-    typeof value.address === 'string' &&
-    canonicalAddress(value.address) === value.address &&
-    'title' in value &&
-    typeof value.title === 'string' &&
-    'author' in value &&
-    isPerson(value.author) &&
-    'body' in value &&
-    Array.isArray(value.body) &&
-    value.body.every(isSafeNode)
-  );
-}
 
 function isSearchResponse(value: unknown): value is SearchResponse {
   return (
@@ -299,6 +209,7 @@ export default function BrowserWorkspace() {
   const [isLoading, setIsLoading] = useState(false);
   const [staged, setStaged] = useState<StagedTransition | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [publishOpen, setPublishOpen] = useState(false);
   const [historyRevision, setHistoryRevision] = useState(0);
   const contentRef = useRef<HTMLDivElement>(null);
   const searchResultsRef = useRef<HTMLDivElement>(null);
@@ -338,7 +249,7 @@ export default function BrowserWorkspace() {
         });
         if (!response.ok) throw new Error(`People request failed (${response.status}).`);
         const value: unknown = await response.json();
-        if (!Array.isArray(value) || !value.every(isPerson)) {
+        if (!Array.isArray(value) || !value.every(isPersonResponse)) {
           throw new Error('The people response has an invalid shape.');
         }
         if (!active) return;
@@ -831,11 +742,25 @@ export default function BrowserWorkspace() {
         </form>
         <button
           type="button"
-          onClick={() => setHistoryOpen((open) => !open)}
+          onClick={() => {
+            setPublishOpen(false);
+            setHistoryOpen((open) => !open);
+          }}
           aria-expanded={historyOpen}
           disabled={people.length === 0}
         >
           History
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setHistoryOpen(false);
+            setPublishOpen((open) => !open);
+          }}
+          aria-expanded={publishOpen}
+          disabled={people.length === 0}
+        >
+          Publish
         </button>
       </nav>
 
@@ -970,6 +895,17 @@ export default function BrowserWorkspace() {
           onOpenAddress={(address) => {
             setHistoryOpen(false);
             startNavigation(address, 'history');
+          }}
+        />
+      )}
+      {publishOpen && (
+        <PublishPanel
+          people={people}
+          defaultAuthorId={person}
+          onClose={() => setPublishOpen(false)}
+          onOpenAddress={(address) => {
+            setPublishOpen(false);
+            startNavigation(address, 'publish-open');
           }}
         />
       )}

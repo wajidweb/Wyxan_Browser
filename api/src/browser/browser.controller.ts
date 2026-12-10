@@ -5,6 +5,7 @@ import {
   Header,
   HttpCode,
   Param,
+  Post,
   Put,
   Query,
   Res,
@@ -33,6 +34,11 @@ export class BrowserController {
   @Header('Cache-Control', 'no-store')
   searchSites(@Query('q') query: unknown) {
     return this.browser.searchSites(query);
+  }
+
+  @Post('sites')
+  publishSite(@Body() body: unknown) {
+    return this.browser.publishSite(body);
   }
 
   @Put('people/:personId/visits/:visitId')

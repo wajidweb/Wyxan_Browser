@@ -12,7 +12,7 @@ import {
   type Filter,
 } from 'mongodb';
 import { canonicalAddress } from './address';
-import type { SafeNode } from './content';
+import { transformAuthoredHtml, type SafeNode } from './content';
 import { DatabaseService } from '../database/database.service';
 import {
   VISIT_METHODS,
@@ -41,6 +41,7 @@ type StoredSite = {
   title: string;
   body: SafeNode[];
   text: string;
+  createdAt?: Date;
 };
 
 type StoredVisit = {
@@ -121,6 +122,85 @@ export class BrowserService {
       title: site.title,
       author: { id: author._id, displayName: author.displayName },
       body: site.body,
+    };
+  }
+
+  async publishSite(rawPayload: unknown) {
+    if (
+      typeof rawPayload !== 'object' ||
+      rawPayload === null ||
+      Array.isArray(rawPayload)
+    ) {
+      throw new BadRequestException({
+        code: 'INVALID_SITE',
+        message: 'The publication must be an object.',
+      });
+    }
+
+    const payload = rawPayload as Record<string, unknown>;
+    const address =
+      typeof payload.address === 'string'
+        ? canonicalAddress(payload.address)
+        : null;
+    const authorId =
+      typeof payload.authorId === 'string' &&
+      /^[a-z0-9][a-z0-9-]{0,63}$/.test(payload.authorId)
+        ? payload.authorId
+        : null;
+    const html = typeof payload.html === 'string' ? payload.html : null;
+    if (!address || !authorId || html === null) {
+      throw new BadRequestException({
+        code: 'INVALID_SITE',
+        message: 'Provide a valid fictional address, author, and HTML document.',
+      });
+    }
+
+    const content = transformAuthoredHtml(html, address);
+    if (content.text.length === 0) {
+      throw new BadRequestException({
+        code: 'EMPTY_BODY',
+        message: 'The published page must contain readable body text.',
+      });
+    }
+
+    const people = await this.collection<StoredPerson>('people');
+    const author = await people.findOne(
+      { _id: authorId },
+      { projection: { displayName: 1 } },
+    );
+    if (!author) {
+      throw new BadRequestException({
+        code: 'AUTHOR_NOT_FOUND',
+        message: 'Choose an author from the reader list.',
+      });
+    }
+
+    const site: StoredSite = {
+      _id: address,
+      authorId,
+      title: content.title,
+      body: content.body,
+      text: content.text,
+      createdAt: new Date(),
+    };
+    const sites = await this.collection<StoredSite>('sites');
+    try {
+      await sites.insertOne(site);
+    } catch (error) {
+      if (!(error instanceof MongoServerError) || error.code !== 11000) {
+        throw error;
+      }
+      throw new ConflictException({
+        code: 'ADDRESS_TAKEN',
+        message: `${address} is already published. Choose a different address.`,
+      });
+    }
+
+    return {
+      address,
+      title: content.title,
+      author: { id: author._id, displayName: author.displayName },
+      body: content.body,
     };
   }
 

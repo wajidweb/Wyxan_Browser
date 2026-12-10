@@ -192,3 +192,109 @@ test('body search returns title-only matches and rejects invalid queries', async
     (error: unknown) => error instanceof BadRequestException && error.getStatus() === 400,
   );
 });
+
+test('publishing inserts readable sanitized content for browse and body search', async () => {
+  const service = createService();
+  const published = await service.publishSite({
+    address: ' New-Notes.ZZ ',
+    authorId: 'mira',
+    html: [
+      '<title>Moonlit Field Notes</title>',
+      '<h1>Notes from the pier</h1>',
+      '<p>A moonlit tide carries a bioluminescence survey.</p>',
+      '<script>stealData()</script>',
+    ].join(''),
+  });
+
+  assert.equal(published.address, 'new-notes.zz');
+  assert.equal(published.title, 'Moonlit Field Notes');
+  assert.deepEqual(published.author, { id: 'mira', displayName: 'Mira' });
+  assert.doesNotMatch(JSON.stringify(published.body), /stealData/);
+
+  const browsed = await service.findSite('new-notes.zz');
+  assert.deepEqual(browsed, published);
+  const search = await service.searchSites('bioluminescence');
+  assert.ok(search.results.some((result) => result.address === 'new-notes.zz'));
+});
+
+test('only one concurrent publication can claim an address', async () => {
+  const service = createService();
+  const payload = {
+    address: 'one-winner.zz',
+    authorId: 'mira',
+    html: '<p>A readable page.</p>',
+  };
+  const claims = await Promise.allSettled([
+    service.publishSite(payload),
+    service.publishSite(payload),
+  ]);
+  const succeeded = claims.filter((claim) => claim.status === 'fulfilled');
+  const rejected = claims.filter((claim) => claim.status === 'rejected');
+
+  assert.equal(succeeded.length, 1);
+  assert.equal(rejected.length, 1);
+  const failure = rejected[0];
+  assert.ok(failure?.status === 'rejected');
+  assert.ok(failure.reason instanceof ConflictException);
+  assert.equal(failure.reason.getStatus(), 409);
+});
+
+test('publishing cannot replace a site already stored at the address', async () => {
+  const existing = {
+    _id: 'already-published.zz',
+    authorId: 'jules',
+    title: 'The original title',
+    body: [{ type: 'text', text: 'Original page.' }],
+    text: 'Original page.',
+  };
+  const service = createService([existing]);
+
+  await assert.rejects(
+    service.publishSite({
+      address: existing._id,
+      authorId: 'mira',
+      html: '<p>Replacement page.</p>',
+    }),
+    (error: unknown) =>
+      error instanceof ConflictException &&
+      error.getStatus() === 409 &&
+      JSON.stringify(error.getResponse()).includes('ADDRESS_TAKEN'),
+  );
+  assert.deepEqual(await service.findSite(existing._id), {
+    address: existing._id,
+    title: existing.title,
+    author: { id: 'jules', displayName: 'Jules' },
+    body: existing.body,
+  });
+});
+
+test('publishing rejects unknown authors, empty readable bodies, and invalid fields', async () => {
+  const service = createService();
+
+  await assert.rejects(
+    service.publishSite({
+      address: 'unknown-author.zz',
+      authorId: 'nobody',
+      html: '<p>Readable prose.</p>',
+    }),
+    (error: unknown) =>
+      error instanceof BadRequestException &&
+      error.getStatus() === 400 &&
+      JSON.stringify(error.getResponse()).includes('AUTHOR_NOT_FOUND'),
+  );
+  await assert.rejects(
+    service.publishSite({
+      address: 'empty-body.zz',
+      authorId: 'mira',
+      html: '<title>A title is not body text</title><script>hidden</script>',
+    }),
+    (error: unknown) =>
+      error instanceof BadRequestException &&
+      error.getStatus() === 400 &&
+      JSON.stringify(error.getResponse()).includes('EMPTY_BODY'),
+  );
+  await assert.rejects(
+    service.publishSite({ address: 'https://invalid.zz', authorId: 'mira', html: '<p>Text</p>' }),
+    (error: unknown) => error instanceof BadRequestException && error.getStatus() === 400,
+  );
+});

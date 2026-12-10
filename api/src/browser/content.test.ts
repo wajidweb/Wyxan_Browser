@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { PayloadTooLargeException } from '@nestjs/common';
 import { canonicalAddress } from './address';
 import { transformAuthoredHtml } from './content';
 import { fixtureSites } from './fixtures';
@@ -43,7 +44,10 @@ test('HTML transform keeps prose and valid fictional links only', () => {
 test('HTML transform rejects oversized and deeply nested documents', () => {
   assert.throws(
     () => transformAuthoredHtml(`<p>${'x'.repeat(65 * 1024)}</p>`, 'a.zz'),
-    /64 KiB/,
+    (error: unknown) =>
+      error instanceof PayloadTooLargeException &&
+      error.getStatus() === 413 &&
+      error.message.includes('64 KiB'),
   );
   assert.throws(
     () =>

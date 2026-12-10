@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, PayloadTooLargeException } from '@nestjs/common';
 import { parse, type DefaultTreeAdapterTypes } from 'parse5';
 import { canonicalAddress } from './address';
 
@@ -229,7 +229,7 @@ export function transformAuthoredHtml(
   address: string,
 ): TransformedContent {
   if (Buffer.byteLength(html, 'utf8') > MAX_HTML_BYTES) {
-    throw new BadRequestException({
+    throw new PayloadTooLargeException({
       code: 'HTML_TOO_LARGE',
       message: 'The submitted page must be 64 KiB or smaller.',
     });
