@@ -54,6 +54,34 @@
   box-sizing: border-box;
 }
 
+.search-toolbar {
+  display: flex;
+  justify-content: center;
+  height: 54px;
+  padding: 8px 20px;
+  box-sizing: border-box;
+  border-bottom: 1px solid #bbb4a5;
+  background: #ded8c9;
+}
+
+.search-form {
+  display: flex;
+  width: min(760px, 100%);
+  gap: 8px;
+}
+
+.search-form input {
+  min-width: 0;
+  flex: 1;
+  padding: 7px 10px;
+  font-family: "Courier New", monospace;
+}
+
+.search-form button {
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
 .navigation-bar button {
   padding: 6px 12px;
   cursor: pointer;
@@ -79,7 +107,7 @@
 .status {
   position: fixed;
   z-index: 20;
-  top: 132px;
+  top: 186px;
   left: 50%;
   transform: translateX(-50%);
   background: #171915;
@@ -123,7 +151,7 @@
 .history-drawer {
   position: fixed;
   z-index: 10;
-  top: 120px;
+  top: 174px;
   right: 0;
   bottom: 0;
   display: flex;
@@ -218,7 +246,7 @@
 
 .viewer {
   position: relative;
-  height: calc(100vh - 120px);
+  height: calc(100vh - 174px);
   overflow: auto;
   background:
     linear-gradient(rgba(23, 25, 21, 0.035) 1px, transparent 1px),
@@ -269,6 +297,61 @@
   letter-spacing: -0.04em;
 }
 
+.search-page {
+  margin-block: 28px;
+  padding: 32px 48px;
+}
+
+.search-page h1 {
+  font-size: clamp(32px, 5vw, 52px);
+}
+
+.page.search-page p:not(.eyebrow) {
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.search-results {
+  max-height: min(48vh, 520px);
+  overflow: auto;
+  margin-top: 20px;
+  overscroll-behavior: contain;
+}
+
+.search-result {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 12px 14px;
+  border: 1px solid #c9c2b2;
+  border-radius: 4px;
+  background: #fffdf7;
+  color: #171915;
+  text-align: left;
+  cursor: pointer;
+}
+
+.search-result:hover,
+.search-result:focus-visible {
+  border-color: #5d6555;
+  background: #f7f4ec;
+}
+
+.search-result-title {
+  font: 18px Georgia, "Times New Roman", serif;
+}
+
+.search-result-address {
+  color: #5d6555;
+  font: 12px "Courier New", monospace;
+}
+
+.search-result-snippet {
+  font: 13px/1.5 Arial, sans-serif;
+}
+
 .page p:not(.eyebrow) {
   max-width: 620px;
   font-size: 21px;
@@ -314,6 +397,10 @@
     gap: 6px;
   }
 
+  .search-toolbar {
+    padding-inline: 10px;
+  }
+
   .navigation-bar button {
     padding-inline: 8px;
   }
@@ -337,5 +424,10 @@
   .page {
     margin: 20px 10px;
     padding: 36px 24px;
+  }
+
+  .search-page {
+    margin: 16px 10px;
+    padding: 28px 20px;
   }
 }

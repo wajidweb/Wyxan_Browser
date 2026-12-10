@@ -29,6 +29,12 @@ export class BrowserController {
     return this.browser.findSite(address);
   }
 
+  @Get('search')
+  @Header('Cache-Control', 'no-store')
+  searchSites(@Query('q') query: unknown) {
+    return this.browser.searchSites(query);
+  }
+
   @Put('people/:personId/visits/:visitId')
   @HttpCode(200)
   async recordVisit(

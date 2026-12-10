@@ -17,7 +17,7 @@ type MemoryDocument = {
 };
 
 type MemoryFilter = {
-  personId: string;
+  personId?: string;
   $or?: Array<{
     arrivedAt?: { $lt?: Date };
     _id?: { $lt?: string };
@@ -39,8 +39,8 @@ class MemoryCollection {
   }
 
   find(filter: MemoryFilter) {
-    const records = [...this.documents.values()].filter((document) => {
-      if (document.personId !== filter.personId) return false;
+    let records = [...this.documents.values()].filter((document) => {
+      if (filter.personId && document.personId !== filter.personId) return false;
       if (!filter.$or) return true;
       return filter.$or.some((clause) => {
         if (clause.arrivedAt?.$lt && document.arrivedAt instanceof Date) {
@@ -51,27 +51,29 @@ class MemoryCollection {
       });
     });
 
-    return {
-      sort: () => ({
-        limit: (size: number) => ({
-          toArray: async () =>
-            records
-              .sort((left, right) => {
-                const leftDate = left.arrivedAt as Date;
-                const rightDate = right.arrivedAt as Date;
-                return (
-                  rightDate.getTime() - leftDate.getTime() ||
-                  (right._id > left._id ? 1 : right._id < left._id ? -1 : 0)
-                );
-              })
-              .slice(0, size),
-        }),
-      }),
+    const cursor = {
+      sort: () => {
+        records = records.sort((left, right) => {
+          const leftDate = left.arrivedAt as Date;
+          const rightDate = right.arrivedAt as Date;
+          return (
+            rightDate.getTime() - leftDate.getTime() ||
+            (right._id > left._id ? 1 : right._id < left._id ? -1 : 0)
+          );
+        });
+        return cursor;
+      },
+      limit: (size: number) => {
+        records = records.slice(0, size);
+        return cursor;
+      },
+      toArray: async () => records,
     };
+    return cursor;
   }
 }
 
-function createService() {
+function createService(sites: MemoryDocument[] = []) {
   const collections = new Map<string, MemoryCollection>();
   const getCollection = (name: string) => {
     let collection = collections.get(name);
@@ -86,6 +88,9 @@ function createService() {
   }
   for (const visit of fixtureVisits) {
     getCollection('visits').documents.set(visit._id, visit);
+  }
+  for (const site of sites) {
+    getCollection('sites').documents.set(site._id, site);
   }
   const database = {
     getDb: async () => ({
@@ -147,5 +152,43 @@ test('history pagination is person-scoped and preserves the timestamp tie order'
   await assert.rejects(
     service.listVisits('unknown'),
     (error: unknown) => error instanceof NotFoundException && error.getStatus() === 404,
+  );
+});
+
+test('body search returns title-only matches and rejects invalid queries', async () => {
+  const service = createService([
+    { _id: 'title-only.zz', title: 'Tide Observation', text: 'A quiet morning.' },
+    { _id: 'harbor.zz', title: 'Morning at the Harbor', text: 'The tide chart dries by dawn.' },
+  ]);
+  const response = await service.searchSites('TIDE');
+
+  assert.equal(response.query, 'TIDE');
+  assert.deepEqual(
+    response.results.map(({ address }) => address),
+    ['harbor.zz', 'title-only.zz'],
+  );
+  assert.match(response.results[0]?.snippet ?? '', /tide/i);
+  await assert.rejects(
+    service.searchSites('---'),
+    (error: unknown) =>
+      error instanceof BadRequestException &&
+      error.getStatus() === 400 &&
+      (() => {
+        const response = error.getResponse();
+        return (
+          typeof response === 'object' &&
+          response !== null &&
+          'code' in response &&
+          response.code === 'INVALID_QUERY'
+        );
+      })(),
+  );
+  await assert.rejects(
+    service.searchSites('word '.repeat(25)),
+    (error: unknown) => error instanceof BadRequestException && error.getStatus() === 400,
+  );
+  await assert.rejects(
+    service.searchSites('one two three four five six seven eight nine'),
+    (error: unknown) => error instanceof BadRequestException && error.getStatus() === 400,
   );
 });

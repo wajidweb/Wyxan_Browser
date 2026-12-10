@@ -13,6 +13,7 @@ function commit(
   address: string,
   entryId: string,
   token = 1,
+  outgoingScroll = { x: 0, y: 0 },
 ): NavigationState {
   const snapshot: ViewSnapshot = {
     kind: 'site',
@@ -32,7 +33,7 @@ function commit(
     token,
     entryId,
     snapshot,
-    outgoingScroll: { x: 0, y: 0 },
+    outgoingScroll,
   });
 }
 
@@ -173,4 +174,51 @@ test('person switch cancels pending work and keeps separate trails', () => {
   assert.equal(state.selectedPersonId, 'jules');
   assert.equal(state.trails.mira.pending, null);
   assert.equal(state.trails.jules.entries[0].snapshot.kind, 'home');
+});
+
+test('search snapshots keep the exact query, order, and result-list scroll on Back', () => {
+  const results = [
+    { address: 'archive.zz', title: 'Archive', snippet: 'A matching passage.' },
+    { address: 'kelp.zz', title: 'Kelp', snippet: 'Another matching passage.' },
+  ];
+  let state = createNavigationState('mira');
+  state = navigationReducer(state, {
+    type: 'start-navigation',
+    personId: 'mira',
+    token: 1,
+  });
+  state = navigationReducer(state, {
+    type: 'commit-navigation',
+    personId: 'mira',
+    token: 1,
+    entryId: 'search-entry',
+    snapshot: {
+      kind: 'search',
+      query: '  Bioluminescence ',
+      results,
+      total: 2,
+      truncated: false,
+    },
+    outgoingScroll: { x: 0, y: 0 },
+  });
+  state = navigationReducer(state, {
+    type: 'save-scroll',
+    personId: 'mira',
+    entryId: 'search-entry',
+    scroll: { x: 0, y: 156 },
+  });
+  state = commit(state, 'archive.zz', 'archive-entry', 2, { x: 0, y: 156 });
+  state = navigationReducer(state, {
+    type: 'traverse',
+    personId: 'mira',
+    direction: 'back',
+    outgoingScroll: { x: 0, y: 0 },
+  });
+
+  const entry = state.trails.mira.entries[state.trails.mira.cursor];
+  assert.equal(entry?.snapshot.kind, 'search');
+  if (entry?.snapshot.kind !== 'search') return;
+  assert.equal(entry.snapshot.query, '  Bioluminescence ');
+  assert.deepEqual(entry.snapshot.results, results);
+  assert.equal(entry.scroll.y, 156);
 });

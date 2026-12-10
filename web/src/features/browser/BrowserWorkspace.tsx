@@ -7,6 +7,7 @@ import {
   type NavigationState,
   type SafeNode,
   type ScrollPosition,
+  type SearchResult,
   type TrailEntry,
   type ViewSnapshot,
 } from './navigation';
@@ -22,6 +23,12 @@ type SiteResponse = {
   title: string;
   author: Person;
   body: SafeNode[];
+};
+type SearchResponse = {
+  query: string;
+  results: SearchResult[];
+  total: number;
+  truncated: boolean;
 };
 type StagedTransition = {
   token: number;
@@ -120,6 +127,35 @@ function isSiteResponse(value: unknown): value is SiteResponse {
     'body' in value &&
     Array.isArray(value.body) &&
     value.body.every(isSafeNode)
+  );
+}
+
+function isSearchResponse(value: unknown): value is SearchResponse {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'query' in value &&
+    typeof value.query === 'string' &&
+    'results' in value &&
+    Array.isArray(value.results) &&
+    value.results.every(
+      (result) =>
+        typeof result === 'object' &&
+        result !== null &&
+        'address' in result &&
+        typeof result.address === 'string' &&
+        canonicalAddress(result.address) === result.address &&
+        'title' in result &&
+        typeof result.title === 'string' &&
+        'snippet' in result &&
+        typeof result.snippet === 'string',
+    ) &&
+    'total' in value &&
+    typeof value.total === 'number' &&
+    Number.isInteger(value.total) &&
+    value.total >= value.results.length &&
+    'truncated' in value &&
+    typeof value.truncated === 'boolean'
   );
 }
 
@@ -258,12 +294,14 @@ export default function BrowserWorkspace() {
   const [people, setPeople] = useState<Person[]>([]);
   const [peopleError, setPeopleError] = useState('');
   const [draft, setDraft] = useState('');
+  const [searchDraft, setSearchDraft] = useState('');
   const [status, setStatus] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [staged, setStaged] = useState<StagedTransition | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyRevision, setHistoryRevision] = useState(0);
   const contentRef = useRef<HTMLDivElement>(null);
+  const searchResultsRef = useRef<HTMLDivElement>(null);
   const tokenRef = useRef(0);
   const entryOrdinalRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
@@ -329,7 +367,13 @@ export default function BrowserWorkspace() {
 
   useEffect(() => {
     if (!activeEntry || !contentRef.current) return;
-    if (activeEntry.snapshot.kind !== 'site') {
+    if (activeEntry.snapshot.kind === 'search') {
+      searchResultsRef.current?.scrollTo({
+        left: activeEntry.scroll.x,
+        top: activeEntry.scroll.y,
+      });
+      setSearchDraft(activeEntry.snapshot.query);
+    } else if (activeEntry.snapshot.kind !== 'site') {
       contentRef.current.scrollTo({
         left: activeEntry.scroll.x,
         top: activeEntry.scroll.y,
@@ -387,6 +431,12 @@ export default function BrowserWorkspace() {
       const scroller = frameByEntryId.current.get(entry.id)?.contentDocument?.scrollingElement;
       if (scroller) return { x: scroller.scrollLeft, y: scroller.scrollTop };
     }
+    if (entry.snapshot.kind === 'search' && searchResultsRef.current) {
+      return {
+        x: searchResultsRef.current.scrollLeft,
+        y: searchResultsRef.current.scrollTop,
+      };
+    }
     return {
       x: contentRef.current?.scrollLeft ?? 0,
       y: contentRef.current?.scrollTop ?? 0,
@@ -414,8 +464,8 @@ export default function BrowserWorkspace() {
     token: number,
     destination: ViewSnapshot,
     outgoingScroll: ScrollPosition,
-    method: VisitMethod,
-    personId: string,
+    method?: VisitMethod,
+    personId = person,
   ) {
     dispatch({
       type: 'commit-navigation',
@@ -427,7 +477,7 @@ export default function BrowserWorkspace() {
       snapshot: destination,
       outgoingScroll,
     });
-    recordVisit(destination, method, personId);
+    if (method) recordVisit(destination, method, personId);
     frameByEntryId.current.clear();
     activeIntentRef.current = null;
     abortRef.current = null;
@@ -472,6 +522,50 @@ export default function BrowserWorkspace() {
     };
   }
 
+  async function resolveSearch(query: string, signal: AbortSignal): Promise<ViewSnapshot> {
+    const response = await fetch(`/api/search?${new URLSearchParams({ q: query })}`, {
+      cache: 'no-store',
+      signal,
+    });
+    const payload: unknown = await response.json();
+    if (!response.ok) {
+      const message =
+        typeof payload === 'object' &&
+        payload !== null &&
+        'message' in payload &&
+        typeof payload.message === 'string'
+          ? payload.message
+          : `Search request failed (${response.status}).`;
+      throw new Error(message);
+    }
+    if (!isSearchResponse(payload) || payload.query !== query) {
+      throw new Error('The search response has an invalid shape.');
+    }
+    return {
+      kind: 'search',
+      query,
+      results: payload.results,
+      total: payload.total,
+      truncated: payload.truncated,
+    };
+  }
+
+  function beginFreshNavigation(statusMessage: string) {
+    abortRef.current?.abort();
+    setStaged(null);
+    for (const entryId of frameByEntryId.current.keys()) {
+      if (entryId !== activeEntry?.id) frameByEntryId.current.delete(entryId);
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const token = ++tokenRef.current;
+    activeIntentRef.current = { token, personId: person };
+    dispatch({ type: 'start-navigation', personId: person, token });
+    setIsLoading(true);
+    setStatus(statusMessage);
+    return { token, controller };
+  }
+
   function startNavigation(rawAddress: string, method: VisitMethod = 'typed') {
     const address = canonicalAddress(rawAddress);
     if (!address) {
@@ -493,19 +587,8 @@ export default function BrowserWorkspace() {
       return;
     }
 
-    abortRef.current?.abort();
-    setStaged(null);
-    for (const entryId of frameByEntryId.current.keys()) {
-      if (entryId !== activeEntry?.id) frameByEntryId.current.delete(entryId);
-    }
-    const controller = new AbortController();
-    abortRef.current = controller;
-    const token = ++tokenRef.current;
-    activeIntentRef.current = { token, personId: person };
-    dispatch({ type: 'start-navigation', personId: person, token });
+    const { token, controller } = beginFreshNavigation('Loading...');
     setDraft(address);
-    setIsLoading(true);
-    setStatus('Loading...');
 
     void resolveAddress(address, controller.signal)
       .then((snapshot) => {
@@ -540,9 +623,37 @@ export default function BrowserWorkspace() {
       });
   }
 
+  function startSearch(query: string) {
+    const { token, controller } = beginFreshNavigation('Searching...');
+    void resolveSearch(query, controller.signal)
+      .then((snapshot) => {
+        if (
+          activeIntentRef.current?.token !== token ||
+          activeIntentRef.current.personId !== person
+        ) {
+          return;
+        }
+        commitImmediate(token, snapshot, captureScroll(activeEntry));
+      })
+      .catch((error: unknown) => {
+        if (error instanceof Error && error.name === 'AbortError') return;
+        if (activeIntentRef.current?.token !== token) return;
+        dispatch({ type: 'cancel-navigation', personId: person, token });
+        activeIntentRef.current = null;
+        abortRef.current = null;
+        setIsLoading(false);
+        setStatus(error instanceof Error ? error.message : 'Could not search these pages.');
+      });
+  }
+
   function submitAddress(event: FormEvent) {
     event.preventDefault();
     startNavigation(draft);
+  }
+
+  function submitSearch(event: FormEvent) {
+    event.preventDefault();
+    startSearch(searchDraft);
   }
 
   function traverse(direction: 'back' | 'forward') {
@@ -734,11 +845,29 @@ export default function BrowserWorkspace() {
         </div>
       )}
 
+      <div className="search-toolbar">
+        <form className="search-form" onSubmit={submitSearch}>
+          <input
+            aria-label="Search body and titles"
+            value={searchDraft}
+            onChange={(event) => setSearchDraft(event.target.value)}
+            placeholder="Search page text"
+          />
+          <button type="submit">Search</button>
+        </form>
+      </div>
+
       <div
         className={`viewer ${activeSite ? 'viewer-with-site' : ''}`}
         ref={contentRef}
         onScroll={() => {
-          if (!activeEntry || activeEntry.snapshot.kind === 'site') return;
+          if (
+            !activeEntry ||
+            activeEntry.snapshot.kind === 'site' ||
+            activeEntry.snapshot.kind === 'search'
+          ) {
+            return;
+          }
           saveEntryScroll(activeEntry.id, {
             x: contentRef.current?.scrollLeft ?? 0,
             y: contentRef.current?.scrollTop ?? 0,
@@ -772,7 +901,36 @@ export default function BrowserWorkspace() {
           <section className="page search-page">
             <p className="eyebrow">Search</p>
             <h1>{activeSnapshot.query}</h1>
-            <p>{activeSnapshot.results.join(', ') || 'No results.'}</p>
+            <p>
+              {activeSnapshot.total === 0
+                ? 'No pages matched these words.'
+                : `${activeSnapshot.total} result${activeSnapshot.total === 1 ? '' : 's'}`}
+              {activeSnapshot.truncated ? ' · Showing the first 50. Refine your search for more.' : ''}
+            </p>
+            <div
+              className="search-results"
+              ref={searchResultsRef}
+              onScroll={() => {
+                if (!activeEntry || activeEntry.snapshot.kind !== 'search') return;
+                saveEntryScroll(activeEntry.id, {
+                  x: searchResultsRef.current?.scrollLeft ?? 0,
+                  y: searchResultsRef.current?.scrollTop ?? 0,
+                });
+              }}
+            >
+              {activeSnapshot.results.map((result) => (
+                <button
+                  type="button"
+                  className="search-result"
+                  key={result.address}
+                  onClick={() => startNavigation(result.address, 'search-result')}
+                >
+                  <span className="search-result-title">{result.title}</span>
+                  <span className="search-result-address">{result.address}</span>
+                  <span className="search-result-snippet">{result.snippet}</span>
+                </button>
+              ))}
+            </div>
           </section>
         ) : null}
 

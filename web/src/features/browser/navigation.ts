@@ -37,12 +37,24 @@ export type ViewSnapshot =
       body: SafeNode[];
     }
   | { kind: 'missing'; address: string }
-  | { kind: 'search'; query: string; results: string[] };
+  | {
+      kind: 'search';
+      query: string;
+      results: SearchResult[];
+      total: number;
+      truncated: boolean;
+    };
 
 export type TrailEntry = {
   id: string;
   snapshot: ViewSnapshot;
   scroll: ScrollPosition;
+};
+
+export type SearchResult = {
+  address: string;
+  title: string;
+  snippet: string;
 };
 
 export type PendingIntent = {

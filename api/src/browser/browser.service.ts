@@ -22,6 +22,13 @@ import {
   type VisitMethod,
   type VisitOutcome,
 } from './visits';
+import {
+  MAX_SEARCH_QUERY_CHARACTERS,
+  MAX_SEARCH_TERMS,
+  rankSearchDocuments,
+  searchTerms,
+  type SearchDocument,
+} from './search';
 
 type StoredPerson = {
   _id: string;
@@ -115,6 +122,46 @@ export class BrowserService {
       author: { id: author._id, displayName: author.displayName },
       body: site.body,
     };
+  }
+
+  async searchSites(rawQuery: unknown) {
+    if (typeof rawQuery !== 'string') {
+      throw new BadRequestException({
+        code: 'INVALID_QUERY',
+        message: 'Enter a search query containing one to eight distinct words.',
+      });
+    }
+
+    const terms = searchTerms(rawQuery);
+    if (
+      Array.from(rawQuery).length > MAX_SEARCH_QUERY_CHARACTERS ||
+      terms.length === 0 ||
+      terms.length > MAX_SEARCH_TERMS
+    ) {
+      throw new BadRequestException({
+        code: 'INVALID_QUERY',
+        message: 'Use one to eight distinct words in a query of at most 120 characters.',
+      });
+    }
+
+    const sites = await this.collection<{
+      _id: string;
+      title: string;
+      text: string;
+    }>('sites');
+    const documents = await sites
+      .find({}, { projection: { title: 1, text: 1 } })
+      .toArray();
+    const ranked = rankSearchDocuments(
+      documents.map((site): SearchDocument => ({
+        address: site._id,
+        title: site.title,
+        text: site.text,
+      })),
+      terms,
+    );
+
+    return { query: rawQuery, ...ranked };
   }
 
   async recordVisit(
