@@ -1,0 +1,18 @@
+# Dependencies and build output
+node_modules/
+.next/
+dist/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# Environment files, including local examples
+*.env
+*.env.*
+
+# Local Markdown documents
+*.[mM][dD]
+
+# Local logs and OS files
+npm-debug.log*
+.DS_Store

@@ -1,0 +1,13 @@
+{
+  "name": "wyxan",
+  "private": true,
+  "workspaces": ["web", "api"],
+  "engines": {
+    "node": ">=22.22.3"
+  },
+  "scripts": {
+    "dev:web": "npm run dev --workspace web",
+    "dev:api": "npm run dev --workspace api",
+    "build": "npm run build --workspaces"
+  }
+}
