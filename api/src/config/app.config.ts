@@ -5,9 +5,14 @@ export function appConfig() {
     throw new Error('PORT must be an integer between 1 and 65535.');
   }
 
+  const mongodbUri = process.env.MONGODB_URI?.trim();
+  if (!mongodbUri) {
+    throw new Error('Set MONGODB_URI in api/.env to your MongoDB Atlas connection string.');
+  }
+
   return {
     port,
-    mongodbUri: process.env.MONGODB_URI ?? 'mongodb://127.0.0.1:27017',
-    mongodbDb: process.env.MONGODB_DB ?? 'small_web',
+    mongodbUri,
+    mongodbDb: process.env.MONGODB_DB?.trim() || 'Wyxan_Browser',
   };
 }

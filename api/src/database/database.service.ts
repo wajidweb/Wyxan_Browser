@@ -8,9 +8,12 @@ export class DatabaseService implements OnApplicationShutdown {
   private readonly db: Db;
 
   constructor(config: ConfigService) {
-    this.client = new MongoClient(config.getOrThrow<string>('mongodbUri'), {
-      serverSelectionTimeoutMS: 2_000,
-    });
+    const uri = config.getOrThrow<string>('mongodbUri');
+    try {
+      this.client = new MongoClient(uri, { serverSelectionTimeoutMS: 5_000 });
+    } catch {
+      throw new Error('MONGODB_URI is invalid. Check the MongoDB Atlas connection string in api/.env.');
+    }
     this.db = this.client.db(config.getOrThrow<string>('mongodbDb'));
   }
 
