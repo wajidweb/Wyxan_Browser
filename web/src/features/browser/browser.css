@@ -1,0 +1,173 @@
+.browser-shell {
+  min-height: 100vh;
+  background: #e9e4d8;
+  color: #171915;
+  font-family: Georgia, "Times New Roman", serif;
+}
+
+.browser-chrome,
+.navigation-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  background: #f7f4ec;
+  border-bottom: 1px solid #bbb4a5;
+}
+
+.browser-chrome {
+  justify-content: space-between;
+  height: 58px;
+  box-sizing: border-box;
+}
+
+.brand {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+}
+
+.identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: Arial, sans-serif;
+  font-size: 13px;
+}
+
+.identity select,
+.navigation-bar input,
+.navigation-bar button,
+.quick-links button,
+.trail-links button {
+  border: 1px solid #aaa493;
+  background: #fffdf7;
+  color: #171915;
+  border-radius: 4px;
+  min-height: 34px;
+  font: inherit;
+}
+
+.navigation-bar {
+  background: #ded8c9;
+  height: 62px;
+  box-sizing: border-box;
+}
+
+.navigation-bar button {
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.navigation-bar button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.address-form {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+}
+
+.address-form input {
+  flex: 1;
+  padding: 7px 10px;
+  font-family: "Courier New", monospace;
+}
+
+.status {
+  position: fixed;
+  z-index: 20;
+  top: 132px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #171915;
+  color: #fffdf7;
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-family: Arial, sans-serif;
+  font-size: 13px;
+}
+
+.viewer {
+  height: calc(100vh - 120px);
+  overflow: auto;
+  background:
+    linear-gradient(rgba(23, 25, 21, 0.035) 1px, transparent 1px),
+    #e9e4d8;
+  background-size: 100% 32px;
+}
+
+.page {
+  max-width: 760px;
+  min-height: calc(100% - 96px);
+  margin: 48px auto;
+  padding: 48px 64px;
+  box-sizing: border-box;
+  background: #fffdf7;
+  border: 1px solid #c9c2b2;
+  box-shadow: 0 12px 30px rgba(61, 55, 43, 0.12);
+}
+
+.page h1 {
+  margin: 8px 0 24px;
+  font-size: clamp(38px, 7vw, 72px);
+  line-height: 0.98;
+  letter-spacing: -0.04em;
+}
+
+.page p:not(.eyebrow) {
+  max-width: 620px;
+  font-size: 21px;
+  line-height: 1.75;
+}
+
+.eyebrow {
+  margin: 0;
+  color: #5d6555;
+  font-family: "Courier New", monospace;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+
+.quick-links,
+.trail-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 28px;
+}
+
+.quick-links button,
+.trail-links button {
+  padding: 7px 10px;
+  cursor: pointer;
+  font-family: "Courier New", monospace;
+  font-size: 13px;
+}
+
+.missing-page h1 {
+  color: #8a3d2d;
+}
+
+@media (max-width: 700px) {
+  .browser-chrome,
+  .navigation-bar {
+    padding-inline: 10px;
+  }
+
+  .brand {
+    display: none;
+  }
+
+  .browser-chrome {
+    justify-content: flex-end;
+  }
+
+  .page {
+    margin: 20px 10px;
+    padding: 36px 24px;
+  }
+}
