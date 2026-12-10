@@ -11,6 +11,9 @@ import {
   type ViewSnapshot,
 } from './navigation';
 import { createViewerDocument } from './viewer-document';
+import HistoryDrawer from './HistoryDrawer';
+import { useVisitDelivery } from './useVisitDelivery';
+import type { VisitMethod, VisitReceipt } from './visits';
 import './browser.css';
 
 type Person = { id: string; displayName: string };
@@ -26,6 +29,7 @@ type StagedTransition = {
   entryId: string;
   snapshot: Extract<ViewSnapshot, { kind: 'site' }>;
   transition: 'fresh' | 'traverse';
+  method: VisitMethod;
   direction?: 'back' | 'forward';
   targetScroll: ScrollPosition;
 };
@@ -257,6 +261,8 @@ export default function BrowserWorkspace() {
   const [status, setStatus] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [staged, setStaged] = useState<StagedTransition | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyRevision, setHistoryRevision] = useState(0);
   const contentRef = useRef<HTMLDivElement>(null);
   const tokenRef = useRef(0);
   const entryOrdinalRef = useRef(0);
@@ -267,6 +273,11 @@ export default function BrowserWorkspace() {
   navigationRef.current = navigation;
 
   const person = navigation.selectedPersonId;
+  const personName =
+    people.find((candidate) => candidate.id === person)?.displayName ?? person;
+  const visitDelivery = useVisitDelivery(() => {
+    setHistoryRevision((revision) => revision + 1);
+  });
   const trail = navigation.trails[person] ?? {
     entries: [],
     cursor: 0,
@@ -352,6 +363,24 @@ export default function BrowserWorkspace() {
     return `${address}-${entryOrdinalRef.current}-${Date.now().toString(36)}`;
   }
 
+  function recordVisit(
+    snapshot: ViewSnapshot,
+    method: VisitMethod,
+    personId: string,
+  ) {
+    if (snapshot.kind !== 'site' && snapshot.kind !== 'missing') return;
+    const receipt: VisitReceipt = {
+      visitId: crypto.randomUUID(),
+      personId,
+      address: snapshot.address,
+      arrivedAt: new Date().toISOString(),
+      method,
+      outcome: snapshot.kind === 'site' ? 'shown' : 'missing',
+      ...(snapshot.kind === 'site' ? { title: snapshot.title } : {}),
+    };
+    visitDelivery.enqueue(receipt);
+  }
+
   function captureScroll(entry: TrailEntry | undefined): ScrollPosition {
     if (!entry) return { x: 0, y: 0 };
     if (entry.snapshot.kind === 'site') {
@@ -385,6 +414,8 @@ export default function BrowserWorkspace() {
     token: number,
     destination: ViewSnapshot,
     outgoingScroll: ScrollPosition,
+    method: VisitMethod,
+    personId: string,
   ) {
     dispatch({
       type: 'commit-navigation',
@@ -396,6 +427,7 @@ export default function BrowserWorkspace() {
       snapshot: destination,
       outgoingScroll,
     });
+    recordVisit(destination, method, personId);
     frameByEntryId.current.clear();
     activeIntentRef.current = null;
     abortRef.current = null;
@@ -440,7 +472,7 @@ export default function BrowserWorkspace() {
     };
   }
 
-  function startNavigation(rawAddress: string) {
+  function startNavigation(rawAddress: string, method: VisitMethod = 'typed') {
     const address = canonicalAddress(rawAddress);
     if (!address) {
       abortRef.current?.abort();
@@ -490,11 +522,12 @@ export default function BrowserWorkspace() {
             entryId: makeEntryId(snapshot.address),
             snapshot,
             transition: 'fresh',
+            method,
             targetScroll: { x: 0, y: 0 },
           });
           return;
         }
-        commitImmediate(token, snapshot, captureScroll(activeEntry));
+        commitImmediate(token, snapshot, captureScroll(activeEntry), method, person);
       })
       .catch((error: unknown) => {
         if (error instanceof Error && error.name === 'AbortError') return;
@@ -534,6 +567,7 @@ export default function BrowserWorkspace() {
         entryId: targetEntry.id,
         snapshot: targetEntry.snapshot,
         transition: 'traverse',
+        method: direction,
         direction,
         targetScroll: targetEntry.scroll,
       });
@@ -551,6 +585,7 @@ export default function BrowserWorkspace() {
       direction,
       outgoingScroll,
     });
+    recordVisit(targetEntry.snapshot, direction, person);
     frameByEntryId.current.clear();
   }
 
@@ -586,6 +621,7 @@ export default function BrowserWorkspace() {
         snapshot: current.snapshot,
         outgoingScroll: captureScroll(activeEntry),
       });
+      recordVisit(current.snapshot, current.method, current.personId);
       for (const entryId of frameByEntryId.current.keys()) {
         if (entryId !== current.entryId) frameByEntryId.current.delete(entryId);
       }
@@ -600,6 +636,7 @@ export default function BrowserWorkspace() {
           currentTrail?.entries[currentTrail.cursor],
         ),
       });
+      recordVisit(current.snapshot, current.method, current.personId);
       for (const entryId of frameByEntryId.current.keys()) {
         if (entryId !== current.entryId) frameByEntryId.current.delete(entryId);
       }
@@ -681,6 +718,14 @@ export default function BrowserWorkspace() {
           />
           <button type="submit">Go</button>
         </form>
+        <button
+          type="button"
+          onClick={() => setHistoryOpen((open) => !open)}
+          aria-expanded={historyOpen}
+          disabled={people.length === 0}
+        >
+          History
+        </button>
       </nav>
 
       {(status || peopleError) && (
@@ -707,7 +752,11 @@ export default function BrowserWorkspace() {
             <p>Start from Harbor and follow the links through the web.</p>
             <div className="quick-links">
               {['harbor.zz', 'tidepool.zz', 'kelp.zz', 'weather.zz'].map((address) => (
-                <button key={address} type="button" onClick={() => startNavigation(address)}>
+                <button
+                  key={address}
+                  type="button"
+                  onClick={() => startNavigation(address, 'link')}
+                >
                   {address}
                 </button>
               ))}
@@ -736,7 +785,7 @@ export default function BrowserWorkspace() {
             initialScroll={activeEntry.scroll}
             onReady={handleFrameReady}
             onFailure={handleFrameFailure}
-            onActivate={startNavigation}
+            onActivate={(address) => startNavigation(address, 'link')}
             onScroll={saveEntryScroll}
           />
         )}
@@ -749,11 +798,36 @@ export default function BrowserWorkspace() {
             initialScroll={staged.targetScroll}
             onReady={handleFrameReady}
             onFailure={handleFrameFailure}
-            onActivate={startNavigation}
+            onActivate={(address) => startNavigation(address, 'link')}
             onScroll={saveEntryScroll}
           />
         )}
       </div>
+      {historyOpen && (
+        <HistoryDrawer
+          personId={person}
+          personName={personName}
+          refreshToken={historyRevision}
+          onClose={() => setHistoryOpen(false)}
+          onOpenAddress={(address) => {
+            setHistoryOpen(false);
+            startNavigation(address, 'history');
+          }}
+        />
+      )}
+      {(visitDelivery.pendingCount > 0 || visitDelivery.error) && (
+        <div className="visit-delivery" role="status">
+          <span>
+            {visitDelivery.pendingCount > 0
+              ? `${visitDelivery.pendingCount} visit${visitDelivery.pendingCount === 1 ? '' : 's'} pending`
+              : 'Visit delivery needs attention'}
+            {visitDelivery.error ? ` · ${visitDelivery.error}` : ''}
+          </span>
+          <button type="button" onClick={() => void visitDelivery.retry()}>
+            Retry
+          </button>
+        </div>
+      )}
     </main>
   );
 }

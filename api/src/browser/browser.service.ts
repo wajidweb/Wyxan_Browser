@@ -1,13 +1,27 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
-import type { Collection, Db } from 'mongodb';
+import {
+  MongoServerError,
+  type Collection,
+  type Db,
+  type Filter,
+} from 'mongodb';
 import { canonicalAddress } from './address';
 import type { SafeNode } from './content';
 import { DatabaseService } from '../database/database.service';
+import {
+  VISIT_METHODS,
+  decodeVisitCursor,
+  encodeVisitCursor,
+  isVisitId,
+  type VisitMethod,
+  type VisitOutcome,
+} from './visits';
 
 type StoredPerson = {
   _id: string;
@@ -21,6 +35,27 @@ type StoredSite = {
   body: SafeNode[];
   text: string;
 };
+
+type StoredVisit = {
+  _id: string;
+  personId: string;
+  address: string;
+  arrivedAt: Date;
+  method: VisitMethod;
+  outcome: VisitOutcome;
+  title?: string;
+  fixtureOwner?: string;
+};
+
+type VisitPayload = {
+  address: string;
+  arrivedAt: Date;
+  method: VisitMethod;
+  outcome: VisitOutcome;
+  title?: string;
+};
+
+const HISTORY_PAGE_SIZE = 10;
 
 @Injectable()
 export class BrowserService {
@@ -80,5 +115,206 @@ export class BrowserService {
       author: { id: author._id, displayName: author.displayName },
       body: site.body,
     };
+  }
+
+  async recordVisit(
+    personId: string,
+    visitId: string,
+    rawPayload: unknown,
+  ): Promise<{ visitId: string; inserted: boolean }> {
+    if (!isVisitId(visitId)) {
+      throw new BadRequestException({
+        code: 'INVALID_VISIT_ID',
+        message: 'The visit identifier is invalid.',
+      });
+    }
+
+    const payload = this.parseVisitPayload(rawPayload);
+    const people = await this.collection<StoredPerson>('people');
+    const person = await people.findOne({ _id: personId }, { projection: { _id: 1 } });
+    if (!person) {
+      throw new NotFoundException({
+        code: 'PERSON_NOT_FOUND',
+        message: 'The selected reader does not exist.',
+      });
+    }
+
+    const document: StoredVisit = {
+      _id: visitId,
+      personId,
+      address: payload.address,
+      arrivedAt: payload.arrivedAt,
+      method: payload.method,
+      outcome: payload.outcome,
+      ...(payload.title ? { title: payload.title } : {}),
+    };
+    const visits = await this.collection<StoredVisit>('visits');
+
+    try {
+      await visits.insertOne(document);
+      return { visitId, inserted: true };
+    } catch (error) {
+      if (!(error instanceof MongoServerError) || error.code !== 11000) {
+        throw error;
+      }
+
+      const existing = await visits.findOne({ _id: visitId });
+      if (!existing) throw error;
+      if (!this.sameVisit(existing, document)) {
+        throw new ConflictException({
+          code: 'VISIT_ID_CONFLICT',
+          message: 'This visit identifier is already used for different data.',
+        });
+      }
+      return { visitId, inserted: false };
+    }
+  }
+
+  async listVisits(
+    personId: string,
+    rawCursor?: string,
+  ): Promise<{
+    rows: Array<{
+      visitId: string;
+      personId: string;
+      address: string;
+      arrivedAt: string;
+      method: VisitMethod;
+      outcome: VisitOutcome;
+      title?: string;
+    }>;
+    nextCursor?: string;
+  }> {
+    const people = await this.collection<StoredPerson>('people');
+    const person = await people.findOne({ _id: personId }, { projection: { _id: 1 } });
+    if (!person) {
+      throw new NotFoundException({
+        code: 'PERSON_NOT_FOUND',
+        message: 'The selected reader does not exist.',
+      });
+    }
+
+    let cursor: ReturnType<typeof decodeVisitCursor> = null;
+    if (rawCursor !== undefined) {
+      cursor = decodeVisitCursor(rawCursor);
+      if (!cursor) {
+        throw new BadRequestException({
+          code: 'INVALID_CURSOR',
+          message: 'The history cursor is invalid.',
+        });
+      }
+    }
+
+    const filter: Filter<StoredVisit> = { personId };
+    if (cursor) {
+      filter.$or = [
+        { arrivedAt: { $lt: cursor.arrivedAt } },
+        { arrivedAt: cursor.arrivedAt, _id: { $lt: cursor.visitId } },
+      ];
+    }
+
+    const visits = await this.collection<StoredVisit>('visits');
+    const found = await visits
+      .find(filter, {
+        projection: {
+          personId: 1,
+          address: 1,
+          arrivedAt: 1,
+          method: 1,
+          outcome: 1,
+          title: 1,
+        },
+      })
+      .sort({ arrivedAt: -1, _id: -1 })
+      .limit(HISTORY_PAGE_SIZE + 1)
+      .toArray();
+    const hasMore = found.length > HISTORY_PAGE_SIZE;
+    const page = hasMore ? found.slice(0, HISTORY_PAGE_SIZE) : found;
+    const last = page.at(-1);
+
+    return {
+      rows: page.map((visit) => ({
+        visitId: visit._id,
+        personId: visit.personId,
+        address: visit.address,
+        arrivedAt: visit.arrivedAt.toISOString(),
+        method: visit.method,
+        outcome: visit.outcome,
+        ...(visit.title ? { title: visit.title } : {}),
+      })),
+      ...(hasMore && last
+        ? {
+            nextCursor: encodeVisitCursor({
+              visitId: last._id,
+              arrivedAt: last.arrivedAt,
+            }),
+          }
+        : {}),
+    };
+  }
+
+  private parseVisitPayload(value: unknown): VisitPayload {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      throw new BadRequestException({
+        code: 'INVALID_VISIT',
+        message: 'The visit event must be an object.',
+      });
+    }
+
+    const payload = value as Record<string, unknown>;
+    const address =
+      typeof payload.address === 'string'
+        ? canonicalAddress(payload.address)
+        : null;
+    const arrivedAt =
+      typeof payload.arrivedAt === 'string' &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(payload.arrivedAt)
+        ? new Date(payload.arrivedAt)
+        : null;
+    const method =
+      typeof payload.method === 'string' &&
+      VISIT_METHODS.includes(payload.method as VisitMethod)
+        ? payload.method as VisitMethod
+        : null;
+    const outcome =
+      payload.outcome === 'shown' || payload.outcome === 'missing'
+        ? payload.outcome
+        : null;
+    const title =
+      payload.title === undefined
+        ? undefined
+        : typeof payload.title === 'string' &&
+            payload.title.length <= 120 &&
+            payload.title.trim().length > 0
+          ? payload.title.trim()
+          : null;
+
+    if (
+      !address ||
+      !arrivedAt ||
+      Number.isNaN(arrivedAt.getTime()) ||
+      arrivedAt.toISOString() !== payload.arrivedAt ||
+      !method ||
+      !outcome ||
+      title === null
+    ) {
+      throw new BadRequestException({
+        code: 'INVALID_VISIT',
+        message: 'The visit event has invalid fields.',
+      });
+    }
+
+    return { address, arrivedAt, method, outcome, ...(title ? { title } : {}) };
+  }
+
+  private sameVisit(existing: StoredVisit, incoming: StoredVisit): boolean {
+    return (
+      existing.personId === incoming.personId &&
+      existing.address === incoming.address &&
+      existing.arrivedAt.getTime() === incoming.arrivedAt.getTime() &&
+      existing.method === incoming.method &&
+      existing.outcome === incoming.outcome &&
+      (existing.title ?? null) === (incoming.title ?? null)
+    );
   }
 }

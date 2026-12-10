@@ -1,5 +1,17 @@
-import { Controller, Get, Header, Param } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  HttpCode,
+  Param,
+  Put,
+  Query,
+  Res,
+} from '@nestjs/common';
 import { BrowserService } from './browser.service';
+
+type ResponseStatus = { status(code: number): ResponseStatus };
 
 @Controller()
 export class BrowserController {
@@ -15,5 +27,27 @@ export class BrowserController {
   @Header('Cache-Control', 'no-store')
   findSite(@Param('address') address: string) {
     return this.browser.findSite(address);
+  }
+
+  @Put('people/:personId/visits/:visitId')
+  @HttpCode(200)
+  async recordVisit(
+    @Param('personId') personId: string,
+    @Param('visitId') visitId: string,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) response: ResponseStatus,
+  ) {
+    const result = await this.browser.recordVisit(personId, visitId, body);
+    if (result.inserted) response.status(201);
+    return result;
+  }
+
+  @Get('people/:personId/visits')
+  @Header('Cache-Control', 'no-store')
+  listVisits(
+    @Param('personId') personId: string,
+    @Query('cursor') cursor?: string,
+  ) {
+    return this.browser.listVisits(personId, cursor);
   }
 }

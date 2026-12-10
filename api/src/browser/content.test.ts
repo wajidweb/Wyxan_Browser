@@ -55,7 +55,7 @@ test('HTML transform rejects oversized and deeply nested documents', () => {
   );
 });
 
-test('all initial seed pages transform and keep only fictional link targets', () => {
+test('all seed pages transform and keep only fictional link targets', () => {
   for (const fixture of fixtureSites) {
     const page = transformAuthoredHtml(fixture.html, fixture.address);
     assert.ok(page.text.length > 100, `${fixture.address} should have readable prose`);

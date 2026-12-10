@@ -90,6 +90,132 @@
   font-size: 13px;
 }
 
+.visit-delivery {
+  position: fixed;
+  z-index: 20;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(620px, calc(100vw - 32px));
+  padding: 10px 12px;
+  border: 1px solid #aaa493;
+  border-radius: 6px;
+  background: #fffdf7;
+  box-shadow: 0 6px 24px rgba(23, 25, 21, 0.18);
+  font: 13px Arial, sans-serif;
+}
+
+.visit-delivery button,
+.history-heading button,
+.history-more {
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid #aaa493;
+  border-radius: 4px;
+  background: #f7f4ec;
+  color: #171915;
+  cursor: pointer;
+  font: inherit;
+}
+
+.history-drawer {
+  position: fixed;
+  z-index: 10;
+  top: 120px;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  width: min(400px, 100vw);
+  flex-direction: column;
+  border-left: 1px solid #aaa493;
+  background: #f7f4ec;
+  box-shadow: -8px 0 28px rgba(23, 25, 21, 0.16);
+  font-family: Arial, sans-serif;
+}
+
+.history-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 18px;
+  border-bottom: 1px solid #bbb4a5;
+}
+
+.history-heading .eyebrow {
+  margin-bottom: 5px;
+}
+
+.history-heading h2 {
+  margin: 0;
+  font: 22px Georgia, "Times New Roman", serif;
+}
+
+.history-list {
+  overflow: auto;
+  flex: 1;
+  margin: 0;
+  padding: 8px 12px;
+  list-style: none;
+}
+
+.history-list li + li {
+  border-top: 1px solid #ded8c9;
+}
+
+.history-row {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px 8px;
+  border: 0;
+  background: transparent;
+  color: #171915;
+  text-align: left;
+  cursor: pointer;
+}
+
+.history-row:hover,
+.history-row:focus-visible {
+  background: #e9e4d8;
+}
+
+.history-row-address {
+  font: 15px "Courier New", monospace;
+  font-weight: 700;
+}
+
+.history-row-title {
+  font: 14px Georgia, "Times New Roman", serif;
+}
+
+.history-row-detail {
+  color: #5d6555;
+  font-size: 11px;
+}
+
+.history-message,
+.history-error {
+  margin: 18px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.history-error {
+  color: #8a3d2d;
+}
+
+.history-more {
+  margin: 10px 16px 16px;
+}
+
+.history-more:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .viewer {
   position: relative;
   height: calc(100vh - 120px);
@@ -182,6 +308,22 @@
   .browser-chrome,
   .navigation-bar {
     padding-inline: 10px;
+  }
+
+  .navigation-bar {
+    gap: 6px;
+  }
+
+  .navigation-bar button {
+    padding-inline: 8px;
+  }
+
+  .address-form {
+    min-width: 0;
+  }
+
+  .address-form input {
+    min-width: 0;
   }
 
   .brand {
